@@ -254,6 +254,22 @@ u8 *no_upfront_shutdown_script(const tal_t *ctx,
 	return NULL;
 }
 
+void asset_channel_config(struct channel_config *localconf,
+			  const struct channel_asset *asset)
+{
+	size_t half = asset_commit_max_htlcs(asset) / 2;
+
+	localconf->dust_limit = ASSET_DUST_LIMIT;
+	if (localconf->max_accepted_htlcs > half) {
+		status_debug("Asset channel: fee reserve %s pays for %zu HTLCs:"
+			     " accepting %zu, not %u",
+			     fmt_amount_sat(tmpctx, asset->fee_reserve),
+			     half * 2, half,
+			     localconf->max_accepted_htlcs);
+		localconf->max_accepted_htlcs = half;
+	}
+}
+
 bool anchors_negotiated(struct feature_set *our_features,
 			const u8 *their_features)
 {

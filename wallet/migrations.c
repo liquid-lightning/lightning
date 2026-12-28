@@ -53,6 +53,14 @@ static const char *revert_withheld_column(const tal_t *ctx, struct db *db)
 	return NULL;
 }
 
+/* Older versions would take these for L-BTC coins. */
+static const char *revert_forget_asset_outputs(const tal_t *ctx, struct db *db)
+{
+	db_exec_prepared_v2(take(db_prepare_v2(db,
+		SQL("DELETE FROM our_outputs WHERE asset IS NOT NULL"))));
+	return NULL;
+}
+
 /* Backfill the new bwatch-driven tables (our_outputs, our_txs) from the
  * legacy outputs / transactions tables, so the bwatch path sees pre-existing
  * wallet UTXOs and txs without needing a full rescan.
@@ -1225,6 +1233,16 @@ static const struct db_migration dbmigrations[] = {
      * channel) and the fee reserve the opener put next to the funding. */
     {SQL("ALTER TABLE channels ADD asset BLOB DEFAULT NULL;"), NULL},
     {SQL("ALTER TABLE channels ADD fee_reserve BIGINT DEFAULT 0;"), NULL},
+    /* Wallet coins in an issued asset: its tag (NULL for the chain's own
+     * coin) and how many units.  satoshis is 0 for these.  They are not
+     * mirrored into the legacy `outputs`, and older versions would take them
+     * for (empty) L-BTC coins, so downgrading forgets them: a rescan after
+     * upgrading again finds them. */
+    {SQL("ALTER TABLE our_outputs ADD asset BLOB DEFAULT NULL;"), NULL,
+     SQL("ALTER TABLE our_outputs DROP COLUMN asset"), NULL},
+    {SQL("ALTER TABLE our_outputs ADD asset_units BIGINT DEFAULT 0;"), NULL,
+     SQL("ALTER TABLE our_outputs DROP COLUMN asset_units"),
+     revert_forget_asset_outputs},
 };
 
 const struct db_migration *get_db_migrations(size_t *num)

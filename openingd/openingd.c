@@ -274,25 +274,6 @@ static void set_remote_upfront_shutdown(struct state *state,
 		peer_failed_err(state->pps, &state->channel_id, "%s", err);
 }
 
-/* Asset channels: trim no HTLC worth a unit (ASSET_DUST_LIMIT), and accept
- * only as many HTLCs as half of what the fee reserve pays for (the peer
- * does the same), so the commitment always pays the relay floor (see
- * check_config_bounds). */
-static void asset_channel_config(struct state *state)
-{
-	size_t half = asset_commit_max_htlcs(state->asset) / 2;
-
-	state->localconf.dust_limit = ASSET_DUST_LIMIT;
-	if (state->localconf.max_accepted_htlcs > half) {
-		status_debug("Asset channel: fee reserve %s pays for %zu HTLCs:"
-			     " accepting %zu, not %u",
-			     fmt_amount_sat(tmpctx, state->asset->fee_reserve),
-			     half * 2, half,
-			     state->localconf.max_accepted_htlcs);
-		state->localconf.max_accepted_htlcs = half;
-	}
-}
-
 /* We start the 'open a channel' negotation with the supplied peer, but
  * stop when we get to the part where we need the funding txid */
 static u8 *funder_channel_start(struct state *state, u8 channel_flags,
@@ -357,7 +338,7 @@ static u8 *funder_channel_start(struct state *state, u8 channel_flags,
 					   "Asset channels need option_anchors");
 			return NULL;
 		}
-		asset_channel_config(state);
+		asset_channel_config(&state->localconf, state->asset);
 	}
 
 	/* If they use the same settings as us, would we fail?  If so, do that now. */
@@ -1158,7 +1139,7 @@ static u8 *fundee_channel(struct state *state, const u8 *open_channel_msg)
 	}
 
 	if (state->asset)
-		asset_channel_config(state);
+		asset_channel_config(&state->localconf, state->asset);
 
 	/* These checks are the same whether we're opener or accepter... */
 	if (!check_config_bounds(tmpctx, state->funding_sats,

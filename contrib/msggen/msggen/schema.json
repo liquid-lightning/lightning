@@ -24188,6 +24188,97 @@
               ]
             }
           },
+          "asset_outputs": {
+            "type": "array",
+            "added": "v26.09",
+            "description": [
+              "Elements only: our outputs in issued assets, which are not in *outputs*: those are all in the chain's own coin."
+            ],
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "txid",
+                "output",
+                "asset",
+                "units",
+                "scriptpubkey",
+                "status",
+                "reserved"
+              ],
+              "properties": {
+                "txid": {
+                  "type": "txid",
+                  "description": [
+                    "The ID of the spendable transaction."
+                  ]
+                },
+                "output": {
+                  "type": "u32",
+                  "description": [
+                    "The index within *txid*."
+                  ]
+                },
+                "asset": {
+                  "type": "hex",
+                  "description": [
+                    "The id of the asset, as elements-cli prints it."
+                  ]
+                },
+                "units": {
+                  "type": "u64",
+                  "description": [
+                    "The amount of the output, in the asset's base units."
+                  ]
+                },
+                "scriptpubkey": {
+                  "type": "hex",
+                  "description": [
+                    "The scriptPubkey of the output."
+                  ]
+                },
+                "address": {
+                  "type": "string",
+                  "description": [
+                    "The (unconfidential) address of the output."
+                  ]
+                },
+                "redeemscript": {
+                  "type": "hex",
+                  "description": [
+                    "The redeemscript, only if it's p2sh-wrapped."
+                  ]
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "unconfirmed",
+                    "confirmed",
+                    "spent",
+                    "immature"
+                  ]
+                },
+                "reserved": {
+                  "type": "boolean",
+                  "description": [
+                    "Whether this UTXO is currently reserved for an in-flight tx."
+                  ]
+                },
+                "reserved_to_block": {
+                  "type": "u32",
+                  "description": [
+                    "Block height where reservation will expire, if *reserved*."
+                  ]
+                },
+                "blockheight": {
+                  "type": "u32",
+                  "description": [
+                    "Block height where it was confirmed, if it was."
+                  ]
+                }
+              }
+            }
+          },
           "channels": {
             "type": "array",
             "items": {
@@ -31993,6 +32084,20 @@
                 "Bit number."
               ]
             }
+          },
+          "asset": {
+            "type": "hex",
+            "added": "v26.09",
+            "description": [
+              "Liquid only: open an asset channel whose balance is in this issued asset (the asset id as printed by elements-cli), which a plugin must offer asset channels in (contrib/assetchan). `amount` is then in the asset's units, which *initialpsbt*'s inputs must hold (fees, in L-BTC, come from other inputs); we add the funding output in the asset and `fee_reserve` of L-BTC to the channel right after it. The peer may add to the funding in the same asset. Asset channels use anchors, and can't be leased or bumped."
+            ]
+          },
+          "fee_reserve": {
+            "type": "sat",
+            "added": "v26.09",
+            "description": [
+              "Liquid only, required with `asset`: L-BTC we put next to the funding output. It pays the anchors and the fee of every on-chain transaction of the channel (the whole reserve, minus anchors, is the fee), so it only has to cover the minimum relay fee."
+            ]
           }
         }
       },

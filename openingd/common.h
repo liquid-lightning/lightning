@@ -22,6 +22,13 @@ bool check_config_bounds(const tal_t *ctx,
 			 const struct channel_asset *asset,
 			 char **err_reason);
 
+/* Asset channels: trim no HTLC worth a unit (ASSET_DUST_LIMIT), and accept
+ * only as many HTLCs as half of what the fee reserve pays for (the peer
+ * does the same), so the commitment always pays the relay floor (see
+ * check_config_bounds). */
+void asset_channel_config(struct channel_config *localconf,
+			  const struct channel_asset *asset);
+
 bool anchors_negotiated(struct feature_set *our_features,
 			const u8 *their_features);
 

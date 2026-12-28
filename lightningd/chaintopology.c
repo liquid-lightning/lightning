@@ -940,6 +940,10 @@ static void record_wallet_spend(struct lightningd *ld,
 		return;
 	}
 
+	/* The ledger is in the chain's own coin. */
+	if (utxo->asset)
+		return;
+
 	wallet_save_chain_mvt(ld, new_coin_wallet_withdraw(tmpctx, txid, outpoint,
 						      tx_blockheight,
 						      utxo->amount, mk_mvt_tags(MVT_WITHDRAWAL)));

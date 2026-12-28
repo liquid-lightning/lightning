@@ -4,6 +4,7 @@
 #include <common/addr.h>
 #include <common/base64.h>
 #include <common/bech32.h>
+#include <common/channel_asset.h>
 #include <common/json_command.h>
 #include <common/psbt_keypath.h>
 #include <common/psbt_open.h>
@@ -368,7 +369,12 @@ static void json_add_utxo(struct json_stream *response,
 	json_object_start(response, fieldname);
 	json_add_txid(response, "txid", &utxo->outpoint.txid);
 	json_add_num(response, "output", utxo->outpoint.n);
-	json_add_amount_sat_msat(response, "amount_msat", utxo->amount);
+	if (utxo->asset) {
+		json_add_string(response, "asset",
+				fmt_channel_asset(tmpctx, utxo->asset));
+		json_add_u64(response, "units", utxo->asset_units);
+	} else
+		json_add_amount_sat_msat(response, "amount_msat", utxo->amount);
 
 	if (utxo->utxotype == UTXO_P2SH_P2WPKH) {
 		struct pubkey key;
@@ -453,6 +459,15 @@ static struct command_result *json_listfunds(struct command *cmd,
 	json_array_start(response, "outputs");
 	json_add_utxos(response, cmd->ld->wallet, utxos);
 	json_array_end(response);
+
+	/* Issued assets go apart: whoever adds up "outputs" wants the chain's
+	 * own coin. */
+	if (chainparams->is_elements) {
+		utxos = wallet_get_asset_utxos(cmd, cmd->ld->wallet, *spent);
+		json_array_start(response, "asset_outputs");
+		json_add_utxos(response, cmd->ld->wallet, utxos);
+		json_array_end(response);
+	}
 
 	/* Add funds that are allocated to channels */
 	json_array_start(response, "channels");
@@ -738,7 +753,9 @@ static struct command_result *match_psbt_inputs_to_utxos(struct command *cmd,
 			} else
 				scriptPubKey = utxo->scriptPubkey;
 
-			psbt_input_set_wit_utxo(psbt, i, scriptPubKey, utxo->amount);
+			psbt_input_set_wit_utxo_asset(psbt, i, scriptPubKey,
+						      utxo_output_value(utxo),
+						      utxo->asset);
 		}
 		tal_arr_expand(utxos, utxo);
 	}
@@ -961,12 +978,18 @@ static void maybe_notify_new_external_send(struct lightningd *ld,
 {
 	struct chain_coin_mvt *mvt;
 	struct bitcoin_outpoint outpoint;
+	struct amount_asset asset;
 	struct amount_sat amount;
 	u32 index;
 	const u8 *script;
 
 	/* If it's not going to an external address, ignore */
 	if (!psbt_output_to_external(&psbt->outputs[outnum]))
+		return;
+
+	/* The ledger is in the chain's own coin. */
+	asset = wally_psbt_output_get_amount(&psbt->outputs[outnum]);
+	if (!amount_asset_is_main(&asset))
 		return;
 
 	/* If it's going to our wallet, ignore */
@@ -977,7 +1000,7 @@ static void maybe_notify_new_external_send(struct lightningd *ld,
 
 	outpoint.txid = *txid;
 	outpoint.n = outnum;
-	amount = psbt_output_get_amount(psbt, outnum);
+	amount = amount_asset_to_sat(&asset);
 
 	mvt = new_coin_external_deposit(NULL, &outpoint,
 					0, amount,

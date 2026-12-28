@@ -262,6 +262,12 @@
             "offered": 0,
             "settled": 1
         },
+        "ListfundsAssetOutputsStatus": {
+            "confirmed": 1,
+            "immature": 3,
+            "spent": 2,
+            "unconfirmed": 0
+        },
         "ListfundsOutputsStatus": {
             "confirmed": 1,
             "immature": 3,
@@ -3094,6 +3100,19 @@
         "ListforwardsResponse": {
             "ListForwards.forwards[]": 1
         },
+        "ListfundsAssetOutputs": {
+            "ListFunds.asset_outputs[].address": 1,
+            "ListFunds.asset_outputs[].asset": 2,
+            "ListFunds.asset_outputs[].blockheight": 3,
+            "ListFunds.asset_outputs[].output": 4,
+            "ListFunds.asset_outputs[].redeemscript": 5,
+            "ListFunds.asset_outputs[].reserved": 6,
+            "ListFunds.asset_outputs[].reserved_to_block": 7,
+            "ListFunds.asset_outputs[].scriptpubkey": 8,
+            "ListFunds.asset_outputs[].status": 9,
+            "ListFunds.asset_outputs[].txid": 10,
+            "ListFunds.asset_outputs[].units": 11
+        },
         "ListfundsChannels": {
             "ListFunds.channels[].amount_msat": 3,
             "ListFunds.channels[].channel_id": 9,
@@ -3121,6 +3140,7 @@
             "ListFunds.spent": 1
         },
         "ListfundsResponse": {
+            "ListFunds.asset_outputs[]": 3,
             "ListFunds.channels[]": 2,
             "ListFunds.outputs[]": 1
         },
@@ -3799,10 +3819,12 @@
         "OpenchannelInitRequest": {
             "OpenChannel_Init.amount": 10,
             "OpenChannel_Init.announce": 5,
+            "OpenChannel_Init.asset": 11,
             "OpenChannel_Init.channel_type[]": 9,
             "OpenChannel_Init.close_to": 6,
             "OpenChannel_Init.commitment_feerate": 3,
             "OpenChannel_Init.compact_lease": 8,
+            "OpenChannel_Init.fee_reserve": 12,
             "OpenChannel_Init.funding_feerate": 4,
             "OpenChannel_Init.id": 1,
             "OpenChannel_Init.initialpsbt": 2,
@@ -11249,6 +11271,54 @@
             "added": "pre-v0.10.1",
             "deprecated": null
         },
+        "ListFunds.asset_outputs[]": {
+            "added": "v26.09",
+            "deprecated": null
+        },
+        "ListFunds.asset_outputs[].address": {
+            "added": "v26.09",
+            "deprecated": null
+        },
+        "ListFunds.asset_outputs[].asset": {
+            "added": "v26.09",
+            "deprecated": null
+        },
+        "ListFunds.asset_outputs[].blockheight": {
+            "added": "v26.09",
+            "deprecated": null
+        },
+        "ListFunds.asset_outputs[].output": {
+            "added": "v26.09",
+            "deprecated": null
+        },
+        "ListFunds.asset_outputs[].redeemscript": {
+            "added": "v26.09",
+            "deprecated": null
+        },
+        "ListFunds.asset_outputs[].reserved": {
+            "added": "v26.09",
+            "deprecated": null
+        },
+        "ListFunds.asset_outputs[].reserved_to_block": {
+            "added": "v26.09",
+            "deprecated": null
+        },
+        "ListFunds.asset_outputs[].scriptpubkey": {
+            "added": "v26.09",
+            "deprecated": null
+        },
+        "ListFunds.asset_outputs[].status": {
+            "added": "v26.09",
+            "deprecated": null
+        },
+        "ListFunds.asset_outputs[].txid": {
+            "added": "v26.09",
+            "deprecated": null
+        },
+        "ListFunds.asset_outputs[].units": {
+            "added": "v26.09",
+            "deprecated": null
+        },
         "ListFunds.channels[]": {
             "added": "pre-v0.10.1",
             "deprecated": null
@@ -13249,6 +13319,10 @@
             "added": "pre-v0.10.1",
             "deprecated": null
         },
+        "OpenChannel_Init.asset": {
+            "added": "v26.09",
+            "deprecated": null
+        },
         "OpenChannel_Init.channel_id": {
             "added": "pre-v0.10.1",
             "deprecated": null
@@ -13283,6 +13357,10 @@
         },
         "OpenChannel_Init.compact_lease": {
             "added": "pre-v0.10.1",
+            "deprecated": null
+        },
+        "OpenChannel_Init.fee_reserve": {
+            "added": "v26.09",
             "deprecated": null
         },
         "OpenChannel_Init.funding_feerate": {
