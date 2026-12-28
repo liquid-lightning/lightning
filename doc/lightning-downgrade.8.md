@@ -54,6 +54,15 @@ OPTIONS
 
   Sets network explicitly.
 
+* **--to-db-version**=*N*
+
+  Only undo the changes made to the database after its version *N*, instead of
+everything since the previous release.  For builds between releases:
+lightningd logs both numbers when it upgrades ("Updating database from version
+*N* to ...").  Issued assets in the wallet (Liquid) came with database version
+292: going back to 290 forgets those coins, not the L-BTC ones, and they are
+found again by upgrading and rescanning.
+
 * **--rpc-file**=*FILE*
 
   Named pipe to use to talk to lightning daemon: default is

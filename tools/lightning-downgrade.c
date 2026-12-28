@@ -238,7 +238,8 @@ int main(int argc, char *argv[])
 {
 	char *config_filename, *base_dir, *net_dir, *rpc_filename, *wallet_dsn = NULL;
 	const struct db_version *prev_version;
-	size_t current, num_migrations;
+	size_t current, num_migrations, target;
+	unsigned int to_db_version = 0;
 	struct db *db;
 	const struct db_migration *migrations;
 	struct db_stmt *stmt;
@@ -251,6 +252,9 @@ int main(int argc, char *argv[])
 	opt_register_early_arg("--wallet", opt_set_talstr, NULL,
 			       &wallet_dsn,
 			       "Location of the wallet database.");
+	opt_register_early_arg("--to-db-version", opt_set_uintval, NULL,
+			       &to_db_version,
+			       "Only undo database changes made after this database version, not all since " PREV_VERSION ".");
 	opt_register_noarg("--help|-h", opt_usage_and_exit,
 			   "A tool to downgrade an offline Core Lightning Node to " PREV_VERSION,
 			   "Print this message.");
@@ -272,9 +276,14 @@ int main(int argc, char *argv[])
 
 	migrations = get_db_migrations(&num_migrations);
 	prev_version = version_db(PREV_VERSION);
+	target = to_db_version ? to_db_version : prev_version->db_height;
+	if (target < prev_version->db_height)
+		errx(ERROR_USAGE, "I can only go back to database version %zu (%s)",
+		     prev_version->db_height, PREV_VERSION);
 
-	/* Do this even if the db hasn't changed. */
-	if (!version_db(PREV_VERSION)->gossip_store_compatible) {
+	/* Do this even if the db hasn't changed.  (Database versions since
+	 * PREV_VERSION share its successor's gossip_store.) */
+	if (!to_db_version && !prev_version->gossip_store_compatible) {
 		printf("Deleting incompatible gossip_store\n");
 		unlink(path_join(tmpctx, net_dir, "gossip_store"));
 	}
@@ -289,11 +298,15 @@ int main(int argc, char *argv[])
 	db->data_version = db_data_version_get(db);
 	current = db_get_version(db);
 
-	if (current < prev_version->db_height)
+	if (current < target)
 		errx(ERROR_DBVERSION, "Database version %zu already less than %zu expected for %s",
-		     current, prev_version->db_height, PREV_VERSION);
-	if (current == prev_version->db_height) {
-		printf("Already compatible with %s\n", PREV_VERSION);
+		     current, target,
+		     to_db_version ? "--to-db-version" : PREV_VERSION);
+	if (current == target) {
+		if (to_db_version)
+			printf("Already at database version %zu\n", target);
+		else
+			printf("Already compatible with %s\n", PREV_VERSION);
 		exit(0);
 	}
 	if (current >= num_migrations)
@@ -301,7 +314,7 @@ int main(int argc, char *argv[])
 		     current, num_migrations, stringify(CLN_NEXT_VERSION));
 
 	/* current version is the last migration we did. */
-	while (current > prev_version->db_height) {
+	while (current > target) {
 		if (migrations[current].revertsql) {
 			stmt = db_prepare_v2(db, migrations[current].revertsql);
 			db_exec_prepared_v2(stmt);
@@ -315,7 +328,7 @@ int main(int argc, char *argv[])
 		current--;
 	}
 
-	if (prev_version->downgrade_datastore) {
+	if (!to_db_version && prev_version->downgrade_datastore) {
 		const char *error = prev_version->downgrade_datastore(tmpctx, db);
 		if (error)
 			errx(ERROR_DBFAIL, "Downgrade failed: %s", error);
@@ -327,7 +340,11 @@ int main(int argc, char *argv[])
 	db_exec_prepared_v2(stmt);
 	tal_free(stmt);
 
-	printf("Downgrade to %s succeeded.  Committing.\n", PREV_VERSION);
+	if (to_db_version)
+		printf("Downgrade to database version %zu succeeded.  Committing.\n",
+		       target);
+	else
+		printf("Downgrade to %s succeeded.  Committing.\n", PREV_VERSION);
 	db_commit_transaction(db);
 	tal_free(db);
 }
