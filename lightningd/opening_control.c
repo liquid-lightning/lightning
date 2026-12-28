@@ -1755,8 +1755,7 @@ static struct channel *stub_chan(struct command *cmd,
 	channel->channel_gossip = tal_free(channel->channel_gossip);
 
 	/* Asset channel: its asset and fee reserve shape every tx of it,
-	 * and our side goes to its close script (an address of the asset
-	 * wallet), not to our wallet, which can't hold the asset. */
+	 * and our side goes to the close script it had. */
 	if (asset_channel) {
 		channel->asset = channel_asset_new(channel,
 						   asset_channel->asset.tag,

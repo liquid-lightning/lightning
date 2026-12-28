@@ -6,6 +6,7 @@
 #include <ccan/mem/mem.h>
 #include <ccan/tal/str/str.h>
 #include <channeld/channeld_wiregen.h>
+#include <common/channel_asset.h>
 #include <common/clock_time.h>
 #include <common/memleak.h>
 #include <common/mkdatastorekey.h>
@@ -195,12 +196,17 @@ static void refill_outpointfilters(struct wallet *w)
 static void outpointfilters_init(struct wallet *w)
 {
 	struct utxo **utxos = wallet_get_all_utxos(NULL, w);
+	struct utxo **asset_utxos = wallet_get_asset_utxos(NULL, w, true);
 
 	w->owned_outpoints = outpointfilter_new(w);
 	for (size_t i = 0; i < tal_count(utxos); i++)
 		outpointfilter_add(w->owned_outpoints, &utxos[i]->outpoint);
+	for (size_t i = 0; i < tal_count(asset_utxos); i++)
+		outpointfilter_add(w->owned_outpoints,
+				   &asset_utxos[i]->outpoint);
 
 	tal_free(utxos);
+	tal_free(asset_utxos);
 
 	w->utxoset_outpoints = outpointfilter_new(w);
 	refill_outpointfilters(w);
@@ -274,6 +280,48 @@ static u64 move_accounts_id(struct db *db, const char *name, bool create)
 	db_exec_prepared_v2(stmt);
 
 	return db_last_insert_id_v2(take(stmt));
+}
+
+/* What an output paying us is worth to the wallet: sats, or units of an issued
+ * asset (then amount is 0, see struct utxo). */
+struct wallet_value {
+	struct amount_sat amount;
+	/* NULL for the chain's own coin, else points into the output. */
+	const u8 *asset;
+	u64 asset_units;
+};
+
+/* Returns false if we can't use it: Elements outputs whose asset or value is
+ * blinded (we don't know what's in there), or which hold nothing. */
+static bool wallet_value_of_output(const struct wally_tx_output *txout,
+				   struct wallet_value *value)
+{
+	struct amount_asset amt;
+
+	if (!elements_output_is_explicit(txout))
+		return false;
+
+	amt = wally_tx_output_get_amount(txout);
+	if (amount_asset_is_main(&amt)) {
+		value->amount = amount_asset_to_sat(&amt);
+		value->asset = NULL;
+		value->asset_units = 0;
+		return true;
+	}
+
+	value->amount = AMOUNT_SAT(0);
+	value->asset = txout->asset;
+	value->asset_units = amt.value;
+	return amt.value != 0;
+}
+
+static const char *fmt_wallet_value(const tal_t *ctx,
+				    const struct wallet_value *value)
+{
+	if (!value->asset)
+		return fmt_amount_sat(ctx, value->amount);
+	return tal_fmt(ctx, "%"PRIu64" units of %s", value->asset_units,
+		       fmt_channel_asset(tmpctx, value->asset));
 }
 
 /* Defined below, but the our_outputs readers above need it. */
@@ -374,8 +422,35 @@ struct utxo **wallet_get_all_utxos(const tal_t *ctx, struct wallet *w)
 		SQL("SELECT txid, outnum, blockheight, txindex, scriptpubkey,"
 		    "       satoshis, spendheight, reserved_til, keyindex,"
 		    "       channel_dbid, peer_id, commitment_point,"
-		    "       option_anchors, csv"
+		    "       option_anchors, csv, asset, asset_units"
 		    " FROM our_outputs"
+		    " WHERE asset IS NULL"
+		    " ORDER BY txid, outnum;"));
+	return gather_our_outputs(ctx, stmt);
+}
+
+struct utxo **wallet_get_asset_utxos(const tal_t *ctx, struct wallet *w,
+				     bool include_spent)
+{
+	struct db_stmt *stmt;
+
+	if (include_spent)
+		stmt = db_prepare_v2(w->db,
+		SQL("SELECT txid, outnum, blockheight, txindex, scriptpubkey,"
+		    "       satoshis, spendheight, reserved_til, keyindex,"
+		    "       channel_dbid, peer_id, commitment_point,"
+		    "       option_anchors, csv, asset, asset_units"
+		    " FROM our_outputs"
+		    " WHERE asset IS NOT NULL"
+		    " ORDER BY txid, outnum;"));
+	else
+		stmt = db_prepare_v2(w->db,
+		SQL("SELECT txid, outnum, blockheight, txindex, scriptpubkey,"
+		    "       satoshis, spendheight, reserved_til, keyindex,"
+		    "       channel_dbid, peer_id, commitment_point,"
+		    "       option_anchors, csv, asset, asset_units"
+		    " FROM our_outputs"
+		    " WHERE asset IS NOT NULL AND spendheight IS NULL"
 		    " ORDER BY txid, outnum;"));
 	return gather_our_outputs(ctx, stmt);
 }
@@ -396,6 +471,14 @@ static struct utxo *our_output_row_to_utxo(const tal_t *ctx,
 	db_col_txid(stmt, "txid", &utxo->outpoint.txid);
 	utxo->outpoint.n = db_col_int(stmt, "outnum");
 	utxo->amount = db_col_amount_sat(stmt, "satoshis");
+	if (db_col_is_null(stmt, "asset")) {
+		db_col_ignore(stmt, "asset_units");
+		utxo->asset = NULL;
+		utxo->asset_units = 0;
+	} else {
+		utxo->asset = db_col_arr(utxo, stmt, "asset", u8);
+		utxo->asset_units = db_col_u64(stmt, "asset_units");
+	}
 	utxo->scriptPubkey = db_col_arr(utxo, stmt, "scriptpubkey", u8);
 	scriptpubkey_len = tal_bytelen(utxo->scriptPubkey);
 
@@ -528,9 +611,9 @@ struct utxo **wallet_get_unspent_utxos(const tal_t *ctx, struct wallet *w)
 		SQL("SELECT txid, outnum, blockheight, txindex, scriptpubkey,"
 		    "       satoshis, spendheight, reserved_til, keyindex,"
 		    "       channel_dbid, peer_id, commitment_point,"
-		    "       option_anchors, csv"
+		    "       option_anchors, csv, asset, asset_units"
 		    " FROM our_outputs"
-		    " WHERE spendheight IS NULL;"));
+		    " WHERE spendheight IS NULL AND asset IS NULL;"));
 	return gather_our_outputs(ctx, stmt);
 }
 
@@ -543,7 +626,7 @@ struct utxo **wallet_get_unconfirmed_closeinfo_utxos(const tal_t *ctx,
 		SQL("SELECT txid, outnum, blockheight, txindex, scriptpubkey,"
 		    "       satoshis, spendheight, reserved_til, keyindex,"
 		    "       channel_dbid, peer_id, commitment_point,"
-		    "       option_anchors, csv"
+		    "       option_anchors, csv, asset, asset_units"
 		    " FROM our_outputs"
 		    " WHERE channel_dbid IS NOT NULL AND blockheight = 0;"));
 
@@ -560,7 +643,7 @@ struct utxo *wallet_utxo_get(const tal_t *ctx, struct wallet *w,
 		SQL("SELECT txid, outnum, blockheight, txindex, scriptpubkey,"
 		    "       satoshis, spendheight, reserved_til, keyindex,"
 		    "       channel_dbid, peer_id, commitment_point,"
-		    "       option_anchors, csv"
+		    "       option_anchors, csv, asset, asset_units"
 		    " FROM our_outputs"
 		    " WHERE txid = ? AND outnum = ?;"));
 	db_bind_txid(stmt, &outpoint->txid);
@@ -800,18 +883,20 @@ static struct utxo **wallet_get_spendable_utxos(const tal_t *ctx,
 			SQL("SELECT txid, outnum, blockheight, txindex, scriptpubkey,"
 			    "       satoshis, spendheight, reserved_til, keyindex,"
 			    "       channel_dbid, peer_id, commitment_point,"
-			    "       option_anchors, csv"
+			    "       option_anchors, csv, asset, asset_units"
 			    " FROM our_outputs"
-			    " WHERE spendheight IS NULL AND reserved_til <= ?"
+			    " WHERE spendheight IS NULL AND asset IS NULL"
+			    "   AND reserved_til <= ?"
 			    " ORDER BY RANDOM();"));
 	else
 		stmt = db_prepare_v2(w->db,
 			SQL("SELECT txid, outnum, blockheight, txindex, scriptpubkey,"
 			    "       satoshis, spendheight, reserved_til, keyindex,"
 			    "       channel_dbid, peer_id, commitment_point,"
-			    "       option_anchors, csv"
+			    "       option_anchors, csv, asset, asset_units"
 			    " FROM our_outputs"
-			    " WHERE spendheight IS NULL AND reserved_til <= ?"
+			    " WHERE spendheight IS NULL AND asset IS NULL"
+			    "   AND reserved_til <= ?"
 			    " ORDER BY txid, outnum;"));
 	db_bind_u64(stmt, current_blockheight);
 	return gather_our_outputs(ctx, stmt);
@@ -3335,24 +3420,29 @@ static void got_utxo(struct wallet *w,
 		     struct bitcoin_outpoint *outpoint)
 {
 	const struct wally_tx_output *txout = &wtx->outputs[outnum];
-	struct amount_asset asset = wally_tx_output_get_amount(txout);
-	struct amount_sat amount = amount_asset_to_sat(&asset);
+	struct wallet_value value;
 	struct bitcoin_outpoint op;
+
+	/* Callers check this. */
+	if (!wallet_value_of_output(txout, &value))
+		abort();
 
 	wally_txid(wtx, &op.txid);
 	op.n = outnum;
 
 	log_debug(w->log, "Owning output %zu %s (%s) txid %s%s%s",
-		  outnum, fmt_amount_sat(tmpctx, amount),
+		  outnum, fmt_wallet_value(tmpctx, &value),
 		  spk_owner_form(addrtype),
 		  fmt_bitcoin_txid(tmpctx, &op.txid),
 		  blockheight ? " CONFIRMED" : "",
 		  is_coinbase ? " COINBASE" : "");
 
-	/* We only record final ledger movements */
-	if (blockheight)
+	/* We only record final ledger movements, and the ledger is in the
+	 * chain's own coin. */
+	if (blockheight && !value.asset)
 		wallet_save_chain_mvt(w->ld,
-			new_coin_wallet_deposit(tmpctx, &op, blockheight, amount,
+			new_coin_wallet_deposit(tmpctx, &op, blockheight,
+						value.amount,
 						mk_mvt_tags(MVT_DEPOSIT)));
 
 	/* Idempotent, so re-seeing an output (e.g. one we created ourselves)
@@ -3361,7 +3451,8 @@ static void got_utxo(struct wallet *w,
 	 * real position here, so 1 is a "confirmed, not coinbase" marker. */
 	wallet_add_our_output(w, &op, blockheight, is_coinbase ? 0 : 1,
 			      txout->script, txout->script_len,
-			      amount, keyindex);
+			      value.amount, value.asset, value.asset_units,
+			      keyindex);
 
 	outpointfilter_add(w->owned_outpoints, &op);
 	wallet_annotate_txout(w, &op, TX_WALLET_DEPOSIT, 0);
@@ -3380,19 +3471,23 @@ bool wallet_extract_owned_outputs(struct wallet *w,
 	for (size_t i = 0; i < wtx->num_outputs; i++) {
 		const struct wally_tx_output *txout = &wtx->outputs[i];
 		u32 keyindex;
-		struct amount_asset asset = wally_tx_output_get_amount(txout);
+		struct wallet_value value;
 		enum addrtype addrtype;
-
-		if (!amount_asset_is_main(&asset))
-			continue;
 
 		if (!wallet_can_spend(w, txout->script, txout->script_len, &keyindex, &addrtype))
 			continue;
 
+		if (!wallet_value_of_output(txout, &value)) {
+			log_unusual(w->log, "Output %zu pays us, but is blinded"
+				    " or empty: ignoring it", i);
+			continue;
+		}
+
 		got_utxo(w, keyindex, addrtype, wtx, i, is_coinbase,
 			 blockheight ? *blockheight : 0, NULL);
 		matched = true;
-		if (outputs)
+		/* These pay invoices, which are in the chain's own coin. */
+		if (outputs && !value.asset)
 			tal_arr_expand(outputs, i);
 	}
 	return matched;
@@ -7731,9 +7826,12 @@ static void mutual_close_p2pkh_catch(struct bitcoind *bitcoind,
 			const struct wally_tx_output *txout = &wtx->outputs[outnum];
 			for (size_t n = 0; n < tal_count(missing->addrs); n++) {
 				struct bitcoin_outpoint outp;
+				struct wallet_value value;
 				if (!memeq(txout->script, txout->script_len,
 					   missing->addrs[n].scriptpubkey,
 					   tal_bytelen(missing->addrs[n].scriptpubkey)))
+					continue;
+				if (!wallet_value_of_output(txout, &value))
 					continue;
 				got_utxo(w, missing->addrs[n].keyidx, ADDR_BECH32,
 					 wtx, outnum, i == 0, height, &outp);
@@ -8205,14 +8303,19 @@ void wallet_add_our_output(struct wallet *w,
 			   u32 blockheight, u32 txindex,
 			   const u8 *script, size_t script_len,
 			   struct amount_sat sat,
+			   const u8 *asset, u64 asset_units,
 			   u32 keyindex)
 {
 	struct db_stmt *stmt;
 
+	/* An output holds one asset. */
+	assert(!asset || amount_sat_is_zero(sat));
+
 	stmt = db_prepare_v2(w->db,
 		SQL("INSERT INTO our_outputs "
-		    "(txid, outnum, blockheight, txindex, scriptpubkey, satoshis, keyindex) "
-		    "VALUES (?, ?, ?, ?, ?, ?, ?) "
+		    "(txid, outnum, blockheight, txindex, scriptpubkey, satoshis, keyindex, "
+		    " asset, asset_units) "
+		    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
 		    "ON CONFLICT(txid,outnum) DO NOTHING;"));
 	db_bind_txid(stmt, &outpoint->txid);
 	db_bind_int(stmt, outpoint->n);
@@ -8221,6 +8324,11 @@ void wallet_add_our_output(struct wallet *w,
 	db_bind_blob(stmt, script, script_len);
 	db_bind_amount_sat(stmt, sat);
 	db_bind_int(stmt, keyindex);
+	if (asset)
+		db_bind_blob(stmt, asset, ELEMENTS_ASSET_LEN);
+	else
+		db_bind_null(stmt);
+	db_bind_u64(stmt, asset_units);
 	db_exec_prepared_v2(take(stmt));
 
 	if (blockheight != 0) {
@@ -8234,6 +8342,10 @@ void wallet_add_our_output(struct wallet *w,
 		db_bind_int(stmt, blockheight);
 		db_exec_prepared_v2(take(stmt));
 	}
+
+	/* Older versions only know the chain's own coin. */
+	if (asset)
+		return;
 
 	/* Mirror into legacy `outputs` for downgrade (see
 	 * legacy_outputs_mark_spent).  Bwatch may be ahead of chaintopology,
@@ -8293,7 +8405,7 @@ void wallet_add_our_output(struct wallet *w,
 struct wallet_watch_output {
 	const struct wally_tx_output *txout;
 	struct bitcoin_outpoint outpoint;
-	struct amount_sat amount;
+	struct wallet_value value;
 };
 
 static bool wallet_watch_get_output(struct wallet *w,
@@ -8301,8 +8413,6 @@ static bool wallet_watch_get_output(struct wallet *w,
 				    size_t outnum,
 				    struct wallet_watch_output *output)
 {
-	struct amount_asset asset;
-
 	if (outnum >= tx->wtx->num_outputs) {
 		log_broken(w->log, "Invalid outnum %zu for tx with %zu outputs",
 			   outnum, tx->wtx->num_outputs);
@@ -8310,18 +8420,14 @@ static bool wallet_watch_get_output(struct wallet *w,
 	}
 
 	output->txout = &tx->wtx->outputs[outnum];
-	asset = wally_tx_output_get_amount(output->txout);
-
-	/* Elements outputs can hold arbitrary assets.  Only the chain's main
-	 * asset belongs in our bitcoin-denominated wallet tables. */
-	if (!amount_asset_is_main(&asset)) {
-		log_debug(w->log, "Ignoring non-main asset output");
+	if (!wallet_value_of_output(output->txout, &output->value)) {
+		log_unusual(w->log, "Output %zu pays us, but is blinded"
+			    " or empty: ignoring it", outnum);
 		return false;
 	}
 
 	bitcoin_txid(tx, &output->outpoint.txid);
 	output->outpoint.n = outnum;
-	output->amount = amount_asset_to_sat(&asset);
 	return true;
 }
 
@@ -8360,24 +8466,27 @@ static void bwatch_got_utxo(struct wallet *w,
 
 	log_debug(w->log, "Owning output %u %s (%s) txid %s%s%s",
 		  output->outpoint.n,
-		  fmt_amount_sat(tmpctx, output->amount),
+		  fmt_wallet_value(tmpctx, &output->value),
 		  utxotype_to_str(utxotype),
 		  fmt_bitcoin_txid(tmpctx, &output->outpoint.txid),
 		  blockheight ? " CONFIRMED" : "",
 		  is_coinbase ? " COINBASE" : "");
 
 	/* Coin movements describe final ledger history, so an unconfirmed
-	 * discovery is persisted below but does not emit one yet. */
-	if (blockheight)
+	 * discovery is persisted below but does not emit one yet.  They are in
+	 * the chain's own coin. */
+	if (blockheight && !output->value.asset)
 		wallet_save_chain_mvt(
 			w->ld,
 			new_coin_wallet_deposit(tmpctx, &output->outpoint,
-						blockheight, output->amount,
+						blockheight, output->value.amount,
 						mk_mvt_tags(MVT_DEPOSIT)));
 
 	wallet_add_our_output(w, &output->outpoint,
 			      blockheight, txindex, output->txout->script,
-			      output->txout->script_len, output->amount, keyindex);
+			      output->txout->script_len,
+			      output->value.amount, output->value.asset,
+			      output->value.asset_units, keyindex);
 
 	/* Start at the containing block when confirmed.  For a mempool
 	 * discovery, start at today's tip so a later spend cannot be missed. */
@@ -8449,9 +8558,12 @@ void wallet_watch_spk(struct lightningd *ld,
 
 	/* Invoice accounting and wallet persistence are separate consumers of
 	 * the same discovery.  Check the invoice before recording the output,
-	 * matching the ordering in the legacy scan path. */
-	invoice_check_onchain_payment(ld, output.txout->script, output.amount,
-				      &output.outpoint);
+	 * matching the ordering in the legacy scan path.  Invoices are in the
+	 * chain's own coin. */
+	if (!output.value.asset)
+		invoice_check_onchain_payment(ld, output.txout->script,
+					      output.value.amount,
+					      &output.outpoint);
 
 	/* Store the full transaction before the output that refers to it. */
 	wallet_transaction_add(w, tx->wtx, blockheight, txindex);
@@ -8527,6 +8639,10 @@ void wallet_record_spend(struct lightningd *ld,
 			   fmt_bitcoin_outpoint(tmpctx, outpoint));
 		return;
 	}
+
+	/* The ledger is in the chain's own coin. */
+	if (utxo->asset)
+		return;
 
 	/* Ledger entry: utxo->amount left the wallet via @txid. */
 	wallet_save_chain_mvt(ld, new_coin_wallet_withdraw(tmpctx, txid, outpoint,

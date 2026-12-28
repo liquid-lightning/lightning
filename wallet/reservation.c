@@ -3,6 +3,7 @@
 #include <bitcoin/psbt.h>
 #include <bitcoin/script.h>
 #include <ccan/cast/cast.h>
+#include <common/channel_asset.h>
 #include <common/json_command.h>
 #include <common/psbt_open.h>
 #include <lightningd/chaintopology.h>
@@ -303,14 +304,12 @@ struct wally_psbt *psbt_using_utxos(const tal_t *ctx,
 				  this_nsequence, scriptSig,
 				  NULL, redeemscript);
 
-		psbt_input_set_wit_utxo(psbt, psbt->num_inputs-1,
-					scriptPubkey, utxos[i]->amount);
-		if (is_elements(chainparams)) {
-			/* FIXME: persist asset tags */
-			amount_sat_to_asset(&utxos[i]->amount,
-						    chainparams->fee_asset_tag);
-			/* FIXME: persist nonces */
-		}
+		/* (Our coin selection never picks issued assets, and
+		 * param_txout refuses them: this is belt and braces.) */
+		psbt_input_set_wit_utxo_asset(psbt, psbt->num_inputs-1,
+					      scriptPubkey,
+					      utxo_output_value(utxos[i]),
+					      utxos[i]->asset);
 
 		/* If we have the transaction for this utxo, add it to the
 		 * PSBT as the non-witness-utxo field.  Dual-funded channels
@@ -968,6 +967,16 @@ static struct command_result *param_txout(struct command *cmd,
 					    "Already spent UTXO %s",
 					    fmt_bitcoin_outpoint(tmpctx,
 							   &outpoint));
+		}
+		/* We'd neither count it, nor give its change back. */
+		if (utxo->asset) {
+			return command_fail(cmd, JSONRPC2_INVALID_PARAMS,
+					    "UTXO %s holds asset %s, not %s",
+					    fmt_bitcoin_outpoint(tmpctx,
+							   &outpoint),
+					    fmt_channel_asset(tmpctx,
+							      utxo->asset),
+					    chainparams->lightning_hrp);
 		}
 
 		(*utxos)[i] = utxo;

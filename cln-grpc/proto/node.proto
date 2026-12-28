@@ -304,6 +304,28 @@ message ListfundsRequest {
 message ListfundsResponse {
 	repeated ListfundsOutputs outputs = 1;
 	repeated ListfundsChannels channels = 2;
+	repeated ListfundsAssetOutputs asset_outputs = 3;
+}
+
+message ListfundsAssetOutputs {
+	// ListFunds.asset_outputs[].status
+	enum ListfundsAssetOutputsStatus {
+		UNCONFIRMED = 0;
+		CONFIRMED = 1;
+		SPENT = 2;
+		IMMATURE = 3;
+	}
+	optional string address = 1;
+	bytes asset = 2;
+	optional uint32 blockheight = 3;
+	uint32 output = 4;
+	optional bytes redeemscript = 5;
+	bool reserved = 6;
+	optional uint32 reserved_to_block = 7;
+	bytes scriptpubkey = 8;
+	ListfundsAssetOutputsStatus status = 9;
+	bytes txid = 10;
+	uint64 units = 11;
 }
 
 message ListfundsChannels {
@@ -2621,6 +2643,8 @@ message OpenchannelInitRequest {
 	optional bytes compact_lease = 8;
 	repeated uint32 channel_type = 9;
 	AmountSat amount = 10;
+	optional bytes asset = 11;
+	optional AmountSat fee_reserve = 12;
 }
 
 message OpenchannelInitResponse {

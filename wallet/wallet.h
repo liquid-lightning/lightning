@@ -460,6 +460,8 @@ bool wallet_update_output_status(struct wallet *w,
 /**
  * wallet_get_all_utxos - Return all utxos, including spent ones.
  *
+ * Only the chain's own coin: see wallet_get_asset_utxos for the others.
+ *
  * Returns a `tal_arr` of `utxo` structs. Double indirection in order
  * to be able to steal individual elements onto something else.
  */
@@ -468,6 +470,8 @@ struct utxo **wallet_get_all_utxos(const tal_t *ctx, struct wallet *w);
 /**
  * wallet_get_unspent_utxos - Return reserved and unreserved UTXOs.
  *
+ * Only the chain's own coin: see wallet_get_asset_utxos for the others.
+ *
  * Returns a `tal_arr` of `utxo` structs. Double indirection in order
  * to be able to steal individual elements onto something else.
  *
@@ -475,6 +479,16 @@ struct utxo **wallet_get_all_utxos(const tal_t *ctx, struct wallet *w);
  */
 struct utxo **wallet_get_unspent_utxos(const tal_t *ctx, struct wallet *w);
 
+/**
+ * wallet_get_asset_utxos - Return our utxos holding issued assets (Elements).
+ *
+ * These are kept apart from all others here, which are in the chain's own
+ * coin: their units aren't sats, and they can't pay fees.  utxo->asset says
+ * which asset it is, utxo->asset_units how much.  Spent ones only if
+ * @include_spent.
+ */
+struct utxo **wallet_get_asset_utxos(const tal_t *ctx, struct wallet *w,
+				     bool include_spent);
 
 /**
  * wallet_get_unconfirmed_closeinfo_utxos - Retrieve any unconfirmed utxos w/ closeinfo
@@ -568,7 +582,8 @@ void wallet_unreserve_utxo(struct wallet *w, struct utxo *utxo,
 
 /** wallet_utxo_get - Retrive a utxo.
  *
- * Returns a utxo, or NULL if not found.
+ * Returns a utxo, or NULL if not found.  It may hold an issued asset
+ * (utxo->asset).
  */
 struct utxo *wallet_utxo_get(const tal_t *ctx, struct wallet *w,
 			     const struct bitcoin_outpoint *outpoint);
@@ -2064,12 +2079,14 @@ void migrate_setup_coinmoves(struct lightningd *ld, struct db *db);
 
 /* Insert a wallet-owned UTXO row into our_outputs.  If the same outpoint
  * was previously inserted unconfirmed (blockheight=0), the row is updated
- * to the new confirmed blockheight so coin selection can spend it. */
+ * to the new confirmed blockheight so coin selection can spend it.
+ * @asset is NULL for the chain's own coin (@sat), else @sat must be 0. */
 void wallet_add_our_output(struct wallet *w,
 			   const struct bitcoin_outpoint *outpoint,
 			   u32 blockheight, u32 txindex,
 			   const u8 *script, size_t script_len,
 			   struct amount_sat sat,
+			   const u8 *asset, u64 asset_units,
 			   u32 keyindex);
 
 /* watch_found handler for the wallet/spk/<keyidx>/<form> dispatch entry:

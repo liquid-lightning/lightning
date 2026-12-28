@@ -735,7 +735,7 @@ static void onchain_add_utxo(struct channel *channel, const u8 *msg)
 
 	assert(blockheight);
 
-	/* Asset channel: our wallet can't hold the asset, so we sweep it
+	/* Asset channel: our wallet would spend it as L-BTC, so we sweep it
 	 * to our close script like every other asset output. */
 	if (channel->asset) {
 		sweep_asset_to_remote(channel, &outpoint, amount, blockheight,
@@ -1172,10 +1172,9 @@ static bool asset_claim_critical(const struct onchain_signing_info *info)
 #define ASSET_SWEEP_RESERVE_BLOCKS 2
 
 /* Asset channels (common/channel_asset.h): the output is in the asset,
- * which can't pay the fee, and our wallet can't hold it.  So the sweep
- * pays the whole output to our close script (where a mutual close would
- * have paid it), and L-BTC from our wallet pays the fee, with change back
- * to the wallet.  Without enough L-BTC it pays what it can, gets rejected,
+ * which can't pay the fee.  So the sweep pays the whole output to our close
+ * script (where a mutual close would have paid it), and L-BTC from our
+ * wallet pays the fee, with change back to the wallet.  Without enough L-BTC it pays what it can, gets rejected,
  * and we rebuild it every block until it works. */
 static struct bitcoin_tx *asset_sweep_unsigned(const tal_t *ctx,
 					       struct channel *channel,

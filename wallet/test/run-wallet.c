@@ -1016,7 +1016,8 @@ static bool test_add_hd_output(struct wallet *w, const struct utxo *u)
 
 	wallet_add_our_output(w, &u->outpoint, blockheight, 1,
 			      u->scriptPubkey, tal_bytelen(u->scriptPubkey),
-			      u->amount, u->keyindex);
+			      u->amount, u->asset, u->asset_units,
+			      u->keyindex);
 	return true;
 }
 

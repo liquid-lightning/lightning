@@ -120,6 +120,25 @@ impl From<responses::ListpeersResponse> for pb::ListpeersResponse {
 }
 
 #[allow(unused_variables)]
+impl From<responses::ListfundsAssetOutputs> for pb::ListfundsAssetOutputs {
+    fn from(c: responses::ListfundsAssetOutputs) -> Self {
+        Self {
+            address: c.address, // Rule #2 for type string?
+            asset: hex::decode(&c.asset).unwrap(), // Rule #2 for type hex
+            blockheight: c.blockheight, // Rule #2 for type u32?
+            output: c.output, // Rule #2 for type u32
+            redeemscript: c.redeemscript.map(|v| hex::decode(v).unwrap()), // Rule #2 for type hex?
+            reserved: c.reserved, // Rule #2 for type boolean
+            reserved_to_block: c.reserved_to_block, // Rule #2 for type u32?
+            scriptpubkey: hex::decode(&c.scriptpubkey).unwrap(), // Rule #2 for type hex
+            status: c.status as i32,
+            txid: hex::decode(&c.txid).unwrap(), // Rule #2 for type txid
+            units: c.units, // Rule #2 for type u64
+        }
+    }
+}
+
+#[allow(unused_variables)]
 impl From<responses::ListfundsChannels> for pb::ListfundsChannels {
     fn from(c: responses::ListfundsChannels) -> Self {
         Self {
@@ -158,6 +177,8 @@ impl From<responses::ListfundsOutputs> for pb::ListfundsOutputs {
 impl From<responses::ListfundsResponse> for pb::ListfundsResponse {
     fn from(c: responses::ListfundsResponse) -> Self {
         Self {
+            // Field: ListFunds.asset_outputs[]
+            asset_outputs: c.asset_outputs.map(|arr| arr.into_iter().map(|i| i.into()).collect()).unwrap_or(vec![]), // Rule #3
             // Field: ListFunds.channels[]
             channels: c.channels.into_iter().map(|i| i.into()).collect(), // Rule #3 for type ListfundsChannels
             // Field: ListFunds.outputs[]
@@ -6546,11 +6567,13 @@ impl From<requests::OpenchannelInitRequest> for pb::OpenchannelInitRequest {
         Self {
             amount: Some(c.amount.into()), // Rule #2 for type sat
             announce: c.announce, // Rule #2 for type boolean?
+            asset: c.asset.map(|v| hex::decode(v).unwrap()), // Rule #2 for type hex?
             // Field: OpenChannel_Init.channel_type[]
             channel_type: c.channel_type.map(|arr| arr.into_iter().map(|i| i.into()).collect()).unwrap_or(vec![]), // Rule #3
             close_to: c.close_to, // Rule #2 for type string?
             commitment_feerate: c.commitment_feerate.map(|o|o.into()), // Rule #2 for type feerate?
             compact_lease: c.compact_lease.map(|v| hex::decode(v).unwrap()), // Rule #2 for type hex?
+            fee_reserve: c.fee_reserve.map(|f| f.into()), // Rule #2 for type sat?
             funding_feerate: c.funding_feerate.map(|o|o.into()), // Rule #2 for type feerate?
             id: c.id.serialize().to_vec(), // Rule #2 for type pubkey
             initialpsbt: c.initialpsbt, // Rule #2 for type string
@@ -8719,10 +8742,12 @@ impl TryFrom<pb::OpenchannelInitRequest> for requests::OpenchannelInitRequest {
         Ok(Self {
             amount: c.amount.ok_or_else(|| missing_field("amount"))?.into(), // Rule #1 for type sat
             announce: c.announce, // Rule #1 for type boolean?
+            asset: c.asset.map(|v| hex::encode(v)), // Rule #1 for type hex?
             channel_type: Some(c.channel_type.into_iter().map(|s| s).collect()), // Rule #4
             close_to: c.close_to, // Rule #1 for type string?
             commitment_feerate: c.commitment_feerate.map(|a| a.try_into().map_err(|e| invalid_argument("commitment_feerate", e))).transpose()?, // Rule #1 for type feerate?
             compact_lease: c.compact_lease.map(|v| hex::encode(v)), // Rule #1 for type hex?
+            fee_reserve: c.fee_reserve.map(|a| a.into()), // Rule #1 for type sat?
             funding_feerate: c.funding_feerate.map(|a| a.try_into().map_err(|e| invalid_argument("funding_feerate", e))).transpose()?, // Rule #1 for type feerate?
             id: PublicKey::from_slice(&c.id).map_err(|e| invalid_argument("id", e))?, // Rule #1 for type pubkey
             initialpsbt: c.initialpsbt, // Rule #1 for type string

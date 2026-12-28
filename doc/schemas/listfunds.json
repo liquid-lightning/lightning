@@ -173,6 +173,97 @@
           ]
         }
       },
+      "asset_outputs": {
+        "type": "array",
+        "added": "v26.09",
+        "description": [
+          "Elements only: our outputs in issued assets, which are not in *outputs*: those are all in the chain's own coin."
+        ],
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "txid",
+            "output",
+            "asset",
+            "units",
+            "scriptpubkey",
+            "status",
+            "reserved"
+          ],
+          "properties": {
+            "txid": {
+              "type": "txid",
+              "description": [
+                "The ID of the spendable transaction."
+              ]
+            },
+            "output": {
+              "type": "u32",
+              "description": [
+                "The index within *txid*."
+              ]
+            },
+            "asset": {
+              "type": "hex",
+              "description": [
+                "The id of the asset, as elements-cli prints it."
+              ]
+            },
+            "units": {
+              "type": "u64",
+              "description": [
+                "The amount of the output, in the asset's base units."
+              ]
+            },
+            "scriptpubkey": {
+              "type": "hex",
+              "description": [
+                "The scriptPubkey of the output."
+              ]
+            },
+            "address": {
+              "type": "string",
+              "description": [
+                "The (unconfidential) address of the output."
+              ]
+            },
+            "redeemscript": {
+              "type": "hex",
+              "description": [
+                "The redeemscript, only if it's p2sh-wrapped."
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "unconfirmed",
+                "confirmed",
+                "spent",
+                "immature"
+              ]
+            },
+            "reserved": {
+              "type": "boolean",
+              "description": [
+                "Whether this UTXO is currently reserved for an in-flight tx."
+              ]
+            },
+            "reserved_to_block": {
+              "type": "u32",
+              "description": [
+                "Block height where reservation will expire, if *reserved*."
+              ]
+            },
+            "blockheight": {
+              "type": "u32",
+              "description": [
+                "Block height where it was confirmed, if it was."
+              ]
+            }
+          }
+        }
+      },
       "channels": {
         "type": "array",
         "items": {

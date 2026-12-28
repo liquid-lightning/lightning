@@ -58,7 +58,23 @@ struct utxo {
 
 	/* Is this utxo a coinbase output */
 	bool is_in_coinbase;
+
+	/* Elements: the explicit tag of the issued asset this coin holds, and
+	 * how many units of it.  NULL (and 0) for the chain's own coin.
+	 *
+	 * An output holds one asset only, so @amount is 0 for these: code which
+	 * doesn't know about assets sees a worthless coin, not units it would
+	 * take for sats. */
+	const u8 *asset;
+	u64 asset_units;
 };
+
+/* What the chain says this output is worth, in units of utxo->asset: only
+ * for telling a PSBT about it.  Never add these up. */
+static inline struct amount_sat utxo_output_value(const struct utxo *utxo)
+{
+	return utxo->asset ? amount_sat(utxo->asset_units) : utxo->amount;
+}
 
 /* We lazy-evaluate whether a utxo is really still reserved. */
 static inline bool utxo_is_reserved(const struct utxo *utxo, u32 current_height)

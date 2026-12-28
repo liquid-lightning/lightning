@@ -97,6 +97,22 @@ def listpeers2py(m):
     })
 
 
+def listfunds_asset_outputs2py(m):
+    return remove_default({
+        "status": str(m.status),  # EnumField in generate_composite
+        "address": m.address,  # PrimitiveField in generate_composite
+        "asset": hexlify(m.asset),  # PrimitiveField in generate_composite
+        "blockheight": m.blockheight,  # PrimitiveField in generate_composite
+        "output": m.output,  # PrimitiveField in generate_composite
+        "redeemscript": hexlify(m.redeemscript),  # PrimitiveField in generate_composite
+        "reserved": m.reserved,  # PrimitiveField in generate_composite
+        "reserved_to_block": m.reserved_to_block,  # PrimitiveField in generate_composite
+        "scriptpubkey": hexlify(m.scriptpubkey),  # PrimitiveField in generate_composite
+        "txid": hexlify(m.txid),  # PrimitiveField in generate_composite
+        "units": m.units,  # PrimitiveField in generate_composite
+    })
+
+
 def listfunds_channels2py(m):
     return remove_default({
         "state": str(m.state),  # EnumField in generate_composite
@@ -128,6 +144,7 @@ def listfunds_outputs2py(m):
 
 def listfunds2py(m):
     return remove_default({
+        "asset_outputs": [listfunds_asset_outputs2py(i) for i in m.asset_outputs],  # ArrayField[composite] in generate_composite
         "channels": [listfunds_channels2py(i) for i in m.channels],  # ArrayField[composite] in generate_composite
         "outputs": [listfunds_outputs2py(i) for i in m.outputs],  # ArrayField[composite] in generate_composite
     })
